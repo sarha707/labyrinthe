@@ -6,4 +6,4 @@
 
 *[labyrinthe](./labyrinthe/aframe.html)
 
-*[what a mess](whatamess/aframe.html)
+*[what a mess](/whatamess/aframe.html)
