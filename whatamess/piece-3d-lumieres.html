@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pièce 3D — avec effets de lumière</title>
+  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+  <script src="./scheduler.js"></script>
+  <script src="./effects-model.js"></script>
+
+  <script>
+
+
+    // Remplace le matériau noir de l'écran par une image (émissive => elle "brille" même dans le noir)
+    AFRAME.registerComponent('screen-image', {
+      schema: {
+        src:  { type: 'selector' },
+        glow: { type: 'number', default: 0.9 }
+      },
+      init: function () {
+        this.el.addEventListener('model-loaded', () => this.apply());
+      },
+      update: function () {
+        if (this.el.getObject3D('mesh')) this.apply();
+      },
+      apply: function () {
+        const root = this.el.getObject3D('mesh');
+        const img = this.data.src;
+        if (!root || !img) return;
+
+        const tex = new THREE.Texture(img);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+
+        const U0 = 0.0237, U1 = 0.9763, V0 = 0.2851, V1 = 0.7149;
+        tex.flipY = true;
+        tex.repeat.set(-1 / (U1 - U0), 1 / (V1 - V0));
+        tex.offset.set(U1 / (U1 - U0), -V0 / (V1 - V0));
+        tex.needsUpdate = true;
+
+        root.traverse((n) => {
+          if (!n.isMesh || !n.material) return;
+          if (!/pantalla/i.test(n.material.name + n.name)) return;
+          const m = n.material.clone();
+          m.color.set(0xffffff);
+          m.map = tex;
+          m.emissive.set(0xffffff);
+          m.emissiveMap = tex;
+          m.emissiveIntensity = this.data.glow;
+          m.roughness = 0.35;
+          m.needsUpdate = true;
+          n.material = m;
+        });
+      }
+    });
+
+
+
+    // Rend visible un objet quand il reçoit l'event "reveal"
+    AFRAME.registerComponent('reveal-on-event', {
+      init: function () {
+        this.el.addEventListener('reveal', () => {
+          this.el.setAttribute('visible', true);
+        });
+      }
+    });
+
+
+    // Cache un objet quand il reçoit l'event "disparait"
+    AFRAME.registerComponent('hide-on-event', {
+      init: function () {
+        this.el.addEventListener('disparait', () => {
+          this.el.setAttribute('visible', false);
+        });
+      }
+    });
+
+
+    AFRAME.registerComponent('blackout', {
+  init: function () {
+    var el = this.el;
+    el.addEventListener('blackout', function () {
+      el.object3D.traverse(function (node) {
+        if (!node.isMesh || !node.material) return;
+        var mats = Array.isArray(node.material) ? node.material : [node.material];
+        mats.forEach(function (mat) {
+          if (mat.color) mat.color.set('#000000');
+          if (mat.emissive) mat.emissive.set('#000000');
+          mat.emissiveMap = null;
+          mat.needsUpdate = true;
+        });
+      });
+    });
+  }
+});
+
+    // Extinction progressive d'une lumière à l'event "noir".
+    // Coupe d'abord toutes les autres animations de la lumière (grésillement, baisse...)
+    AFRAME.registerComponent('light-fade', {
+      schema: {
+        to: { type: 'number', default: 0.3 },
+        dur: { type: 'number', default: 2500 }
+      },
+      init: function () {
+        var el = this.el;
+        var data = this.data;
+        el.addEventListener('noir', function () {
+          Object.keys(el.components).forEach(function (name) {
+            if (name === 'animation' || name.indexOf('animation__') === 0) {
+              el.removeAttribute(name);
+            }
+          });
+
+          var from = el.getAttribute('light').intensity;
+          var start = performance.now();
+
+          function tick(now) {
+            var t = Math.min((now - start) / data.dur, 1);
+            var eased = t * t;
+            el.setAttribute('light', 'intensity', from + (data.to - from) * eased);
+            if (t < 1) requestAnimationFrame(tick);
+          }
+          requestAnimationFrame(tick);
+        });
+      }
+    });
+
+  </script>
+
+</head>
+<body>
+
+  <a-scene>
+
+    <a-assets>
+      <img id="mur" src="./images/mur.png">
+      <img id="plafond" src="./images/plafonddd.png">
+      <img id="ecran1" src="./images/code .jpg">
+      <img id="ecran2" src="./images/cp.jpg">
+      <img id="ecran3" src="./images/discord.png">
+      <img id="ecran4" src="./images/windows .jpeg">
+
+      <a-asset-item id="setup-glb" src="./3d/setup.glb"></a-asset-item>
+      <a-asset-item id="moniteur-glb" src="./3d/moniteur.glb"></a-asset-item>
+      <a-asset-item id="chaise-glb" src="./3d/chaise.glb"></a-asset-item>
+      <a-asset-item id="poubelle-glb" src="./3d/poubelle.glb"></a-asset-item>
+      <a-asset-item id="clothes-glb" src="./3d/clothes.glb"></a-asset-item>
+    </a-assets>
+
+
+    <!-- Sol -->
+    <a-plane position="0.039 -0.633 -1.378" 
+      rotation="-90 0 0" 
+      width="4"
+      height="4" 
+      material="color: #213945; oughness: 1" 
+      scale="1.11 1.24 1">
+    </a-plane>
+
+    <!-- Plafond -->
+    <a-plane 
+      position="0.039 1.04 -1.378" 
+      rotation="450 0 0" 
+      width="4"
+      height="4" 
+      material="src: #plafond"
+      scale="1.1 1.15 1">
+    </a-plane>
+
+    <!-- sortie -->
+    <a-plane
+      position="1.641 0.265 0.709" 
+      rotation="182.32 9.39 0" 
+      width="4" 
+      height="4" 
+      material="color: #121c21; roughness: 1" 
+      scale="0.44 0.6 1"> 
+    </a-plane>
+
+    <!-- Mur du fond -->
+    <a-box 
+      position="-0.003 0.2 -3.617" 
+      width="4" 
+      height="1.65" 
+      depth="1"
+      material="src: #mur" 
+      scale="1 0.98 0.275">
+    </a-box>
+
+    <!-- Mur gauche -->
+    <a-box 
+      position="-2.145 0.201 -1.377" 
+      width="0.1" 
+      height="1.5"
+      depth="4" 
+      material="src: #mur" 
+      scale="3 1.095 1.06">
+    </a-box>
+
+    <!-- Mur droit -->
+    <a-box 
+      position="2.122 0.2 -1.423" 
+      width="0.1"
+      height="1.5" 
+      depth="4" 
+      material="src: #mur" 
+      scale="3 1.1 1.05">
+    </a-box>
+
+    <!-- Mur avant -->
+    <a-box 
+      position="-0.456 0.2 0.887" 
+      width="4" 
+      height="1.5" 
+      depth="0.1" 
+      material="src: #mur" 
+      scale="0.8 1.1 3">
+    </a-box>
+
+    <!-- Caméra -->
+    <a-entity 
+      camera position="1.444 0.346 0.532" 
+      rotation="0 20.16 0" 
+      wasd-controls="acceleration: 20" 
+      rotation="-8.37 0 0" 
+      look-controls>
+    </a-entity>
+
+
+    <!-- ÉCLAIRAGES (mêmes effets que la 2e scène) -->
+    <a-entity
+      id="lumiere-ambiante"
+      light="color: #94a6ff; intensity: 1.3; type: ambient"
+      position="0.115 0.725 -1.031"
+      animation__baisse="property: light.intensity; to: 0.6; dur: 40000; easing: linear; startEvents: baisse-ambiante"
+      animation__couleur="property: light.color; to: #3a1030; dur: 30000; easing: linear; startEvents: couleur-ambiante"
+      light-fade="to: 0.12; dur: 2500">
+    </a-entity>
+
+    <a-entity
+      id="lumiere-spot"
+      light="angle: 100; color: #ff456f; decay: 0.81; distance: 8.52; intensity: 6.09; penumbra: 0.41; type: spot; castShadow: true; shadowBias: 1.58; shadowCameraBottom: -3.35"
+      position="0.45 0.168 -3.202"
+      rotation="0 180 0"
+      animation__gresille="property: light.intensity; to: 1; dur: 80; dir: alternate; loop: 6; startEvents: gresille"
+      light-fade="to: 0.3; dur: 2500">
+    </a-entity>
+
+    <a-entity 
+      id="setup" 
+      position="0.488 -0.219 -2.729" 
+      gltf-model="./3d/setup.glb" 
+      model-reboot="duration: 7500; frequency: 17; slowdown: false; attempts: 3"
+      blackout scale="0.8 0.81 0.8">
+    </a-entity>
+
+    <a-entity 
+      id="chaise" 
+      position="0.351 -0.63 -2.16" 
+      gltf-model="./3d/chaise.glb" 
+      scale="0.2 0.2 0.2" 
+      rotation="0 -60 0">
+    </a-entity>
+
+
+   <!-- poubelles -->
+<a-entity
+  id="poubelle"
+  position="-1.8 -0.63 -3.243"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.4 0.4 0.4">
+</a-entity>
+
+<a-entity
+  id="poubelle-2"
+  position="-1.684 -0.63 0.516"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.4 0.4 0.4"
+  rotation="0 90 0">
+</a-entity>
+
+<a-entity
+  id="poubelle-3"
+  position="1.25 -0.63 -2.175"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.6 0.4 0.6"
+  rotation="0 90 0">
+</a-entity>
+
+<a-entity
+  id="poubelle-4"
+  position="1.521 -0.63 0.332"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.6 0.4 0.6"
+  rotation="0 180 0">
+</a-entity>
+
+<a-entity
+  id="poubelle-5"
+  position="1.198 -0.63 -0.568"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.4 0.4 0.4"
+  rotation="0 61.14 0">
+</a-entity>
+
+<a-entity
+  id="poubelle-6"
+  position="-1.541 -0.63 -1.245"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.6 0.4 0.6"
+  rotation="0 -61.14 0">
+</a-entity>
+
+<a-entity
+  id="poubelle-7"
+  position="-1.004 -0.63 -1.575"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.4 0.4 0.4"
+  rotation="0 54.2 0">
+</a-entity>
+
+<a-entity
+  id="poubelle-8"
+  position="-0.525 -0.63 -0.576"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.4 0.4 0.4">
+</a-entity>
+
+<a-entity
+  id="poubelle-9"
+  position="1.002 -0.63 -1.565"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.6 0.4 0.6"
+  rotation="0 195.49 0">
+</a-entity>
+
+<a-entity
+  id="poubelle-10"
+  position="-0.215 -0.555 -2.95"
+  gltf-model="./3d/poubelle.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.4 0.4 0.4">
+</a-entity>
+
+
+<!-- vetements -->
+<a-entity
+  id="clothes"
+  position="-0.498 -0.63 0.166"
+  gltf-model="./3d/clothes.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.07 0.05 0.05">
+</a-entity>
+
+<a-entity
+  id="clothes-2"
+  position="-1.568 -0.63 -1.963"
+  gltf-model="./3d/clothes.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.07 0.03 0.05"
+  rotation="0 90 0">
+</a-entity>
+
+<a-entity
+  id="clothes-3"
+  position="1.201 -0.63 -1.963"
+  gltf-model="./3d/clothes.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.04 0.04 0.04"
+  rotation="0 90 0">
+</a-entity>
+
+<a-entity
+  id="clothes-4"
+  position="-0.692 -0.63 -2.603"
+  gltf-model="./3d/clothes.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.04 0.04 0.04"
+  rotation="0 -90 0">
+</a-entity>
+
+<a-entity
+  id="clothes-5"
+  position="-0.607 -0.63 -0.946"
+  gltf-model="./3d/clothes.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.04 0.04 0.04"
+  rotation="0 -90 0">
+</a-entity>
+
+<a-entity
+  id="clothes-6"
+  position="0.735 -0.63 -0.747"
+  gltf-model="./3d/clothes.glb"
+  visible="false"
+  reveal-on-event
+  scale="0.05 0.05 0.05"
+  rotation="0 100 0">
+</a-entity>
+
+
+<!-- écrans -->
+<a-entity
+  id="moniteur"
+  position="-1.984 -1.06 -1.676"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran1"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 33.53 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-2"
+  position="-0.283 -1.056 -3.12"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran2"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 -33.53 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-3"
+  position="-1.345 -1.06 -2.405"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran3"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 0 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-4"
+  position="-1.638 -1.249 -1.07"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran4"
+  scale="0.8 0.8 0.51"
+  rotation="0 33.53 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-5"
+  position="-0.516 -1.288 -2.743"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran1"
+  scale="0.8 0.8 0.51"
+  rotation="0 -33.53 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-6"
+  position="-1.307 -1.11 -0.369"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran2"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 76.36 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-7"
+  position="-0.934 -1.106 0.773"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran3"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 90 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-8"
+  position="0.926 -1.128 -3.218"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran4"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 -90 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-9"
+  position="0.82 -1.133 -1.933"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran1"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 -90 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-10"
+  position="-0.678 -1.231 -0.084"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran2"
+  scale="0.8 0.8 0.51"
+  rotation="0 76.36 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-11"
+  position="0.14 -1.384 -2.981"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran3"
+  scale="0.8 0.8 0.51"
+  rotation="0 -76.36 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-12"
+  position="-0.197 -1.231 0.746"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran4"
+  scale="0.8 0.8 0.51"
+  rotation="0 95.36 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-13"
+  position="0.459 -1.335 -1.977"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran1"
+  scale="0.8 0.8 0.51"
+  rotation="0 -95.36 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-14"
+  position="0.323 -1.106 0.966"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran2"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 131.43 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-15"
+  position="1.564 -1.106 -0.295"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran3"
+  scale="0.8 0.8 0.51"
+  rotation="26.07 180 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-16"
+  position="1.61 -1.317 -0.973"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran4"
+  scale="0.8 0.8 0.51"
+  rotation="0 180 0">
+</a-entity>
+
+<a-entity
+  id="moniteur-17"
+  position="0.902 -1.415 -0.08"
+  gltf-model="./3d/moniteur.glb"
+  hide-on-event
+  screen-image="src: #ecran1"
+  scale="0.8 0.8 0.51"
+  rotation="0 149.78 0">
+</a-entity>
+
+    <!-- SCÉNARIO : les moniteurs disparaissent un à un (ordre aléatoire) et sont remplacés
+         par des poubelles / vêtements, + effets de lumière, extinction générale à 50 s -->
+    <script type="application/json" id="scenario">
+{
+  "timeline": [
+    {"time": 5000, "target": "#moniteur-4", "event": "disparait"},
+    {"time": 5000, "target": "#lumiere-ambiante", "event": "baisse-ambiante"},
+    {"time": 5400, "target": "#poubelle-8", "event": "reveal"},
+    {"time": 7950, "target": "#moniteur-3", "event": "disparait"},
+    {"time": 8350, "target": "#clothes-3", "event": "reveal"},
+    {"time": 10000, "target": "#lumiere-ambiante", "event": "couleur-ambiante"},
+    {"time": 10348, "target": "#moniteur-14", "event": "disparait"},
+    {"time": 10748, "target": "#clothes-6", "event": "reveal"},
+    {"time": 14018, "target": "#moniteur-15", "event": "disparait"},
+    {"time": 14418, "target": "#clothes", "event": "reveal"},
+    {"time": 15952, "target": "#moniteur-8", "event": "disparait"},
+    {"time": 16352, "target": "#poubelle-5", "event": "reveal"},
+    {"time": 18965, "target": "#moniteur-10", "event": "disparait"},
+    {"time": 19365, "target": "#clothes-2", "event": "reveal"},
+    {"time": 21927, "target": "#moniteur-16", "event": "disparait"},
+    {"time": 22000, "target": "#lumiere-spot", "event": "gresille"},
+    {"time": 22327, "target": "#poubelle-6", "event": "reveal"},
+    {"time": 24138, "target": "#moniteur-13", "event": "disparait"},
+    {"time": 24538, "target": "#clothes-5", "event": "reveal"},
+    {"time": 27596, "target": "#moniteur-6", "event": "disparait"},
+    {"time": 27996, "target": "#clothes-4", "event": "reveal"},
+    {"time": 29532, "target": "#moniteur-12", "event": "disparait"},
+    {"time": 29932, "target": "#poubelle-10", "event": "reveal"},
+    {"time": 33096, "target": "#moniteur-9", "event": "disparait"},
+    {"time": 33496, "target": "#poubelle", "event": "reveal"},
+    {"time": 35329, "target": "#moniteur-2", "event": "disparait"},
+    {"time": 35729, "target": "#poubelle-7", "event": "reveal"},
+    {"time": 38000, "target": "#lumiere-spot", "event": "gresille"},
+    {"time": 38519, "target": "#moniteur", "event": "disparait"},
+    {"time": 38919, "target": "#poubelle-9", "event": "reveal"},
+    {"time": 40000, "target": "#setup", "event": "reboot"},
+    {"time": 41466, "target": "#moniteur-17", "event": "disparait"},
+    {"time": 41866, "target": "#poubelle-2", "event": "reveal"},
+    {"time": 43257, "target": "#moniteur-7", "event": "disparait"},
+    {"time": 43657, "target": "#poubelle-4", "event": "reveal"},
+    {"time": 45835, "target": "#moniteur-5", "event": "disparait"},
+    {"time": 46235, "target": "#poubelle-3", "event": "reveal"},
+    {"time": 49000, "target": "#moniteur-11", "event": "disparait"},
+    {"time": 50000, "target": "#setup", "event": "blackout"},
+    {"time": 50000, "target": "#lumiere-spot", "event": "noir"},
+    {"time": 50000, "target": "#lumiere-ambiante", "event": "noir"}
+  ],
+  "random": [
+    {"target": "#lumiere-spot", "events": ["gresille"], "interval": 8000, "jitter": 0.5}
+  ]
+}
+
+    </script>
+
+    <a-entity
+      id="director"
+      scheduler="config: #scenario; duration: 60000; loop: false; autostart: true">
+    </a-entity>
+
+  </a-scene>
+</body>
+</html>
